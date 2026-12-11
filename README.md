@@ -8,6 +8,8 @@ all from one small window. One Python file. No web panel, no Docker, no database
 
 *The real window, shown with demo data.*
 
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/tamminh150809)
+
 ## Why you might like it
 
 - **Lightweight.** One Python file plus two small packages (`rcon`, `psutil`). Nothing runs in
@@ -72,6 +74,10 @@ Nothing else needs changing. Java is found automatically.
 - Windows only. Hourly backups and timers work only while the manager window is open.
 - The manager does not edit your server files, `server.properties` or `config.json`.
 - Not affiliated with Mojang or Microsoft. Minecraft is a trademark of Mojang Synergies AB.
+
+## Support
+
+If this saved you time or a world, you can [buy me a coffee on Ko-fi](https://ko-fi.com/tamminh150809). Thank you!
 
 ## License
 
