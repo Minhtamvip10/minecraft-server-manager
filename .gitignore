@@ -1,0 +1,13 @@
+# created by the manager on each PC - never commit
+manager.log*
+usage.csv
+server_state.json
+manager.lock
+__pycache__/
+*.pyc
+.pytest_cache/
+# your server and your backups stay on your PC
+SV/SV1/*
+!SV/SV1/PUT-YOUR-SERVER-HERE.txt
+backups/*
+!backups/.gitkeep
