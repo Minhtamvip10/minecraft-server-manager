@@ -5,6 +5,7 @@ WHAT IT IS
 - Starts, stops, backs up, monitors and schedules a Minecraft Java server on Windows.
 - The server keeps its own console window. The manager is a separate window.
 - Closing the manager NEVER stops the server.
+- While the server runs, its window's X button is greyed out (no misclick kills).
 
 QUICK START (about 5 minutes)
 This folder is one complete package: ONE package = ONE server.

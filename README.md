@@ -21,6 +21,7 @@ all from one small window. One Python file. No web panel, no Docker, no database
   If it can't prove a backup is safe, it refuses and tells you why. It never backs up blindly.
   - hourly while the server is running, automatically after every clean stop, or on demand
   - keeps the newest 5 (you can change that); an old backup is deleted only after a new one is verified
+- **No misclick kills.** While the server runs, the X button of its window is greyed out.
 - **Safe stopping.** *Stop* sends a normal `stop` command. A force kill exists for a frozen
   server, but only after you type `KILL`, and the manager never kills anything on its own.
 - **Timers.** Shut down after N minutes (with in-game warnings), send a command later,

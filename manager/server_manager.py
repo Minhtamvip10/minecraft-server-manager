@@ -95,6 +95,12 @@ except ImportError:  # pragma: no cover - only on a broken install
 
 IS_WINDOWS = os.name == "nt"
 
+# What this does: while the server runs, its window's X (close) button is greyed out,
+#                 so a misclick can't kill the server. Stop it with 2 Stop, by typing
+#                 stop in the server window, or Ctrl+C there (Minecraft saves first).
+# Safe to change: set to False to keep the X button working.
+LOCK_SERVER_WINDOW_CLOSE = True
+
 APP_TITLE = "Minecraft Server Manager"
 LOGGER_NAME = "sv1"
 
@@ -724,6 +730,70 @@ def port_clash_problem(cfg: "Config", props: dict, listening: Optional[Callable]
     return None
 
 
+def _console_window_of(pid: int) -> int:
+    """Windows: handle of the console window that belongs to process pid (0 if none)."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    found = []
+    proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def check(hwnd, _lparam):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid:
+            name = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(hwnd, name, 64)
+            if name.value == "ConsoleWindowClass":
+                found.append(hwnd)
+                return False  # stop looking
+        return True
+
+    user32.EnumWindows(proc_type(check), 0)
+    if found:
+        return found[0]
+    # Fallback: borrow the server's console for a moment (only if we have none of our own).
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetConsoleWindow.restype = wintypes.HWND
+    if k32.GetConsoleWindow():
+        return 0
+    if not k32.AttachConsole(pid):
+        return 0
+    try:
+        return k32.GetConsoleWindow() or 0
+    finally:
+        k32.FreeConsole()
+
+
+def lock_console_close(pid: int) -> bool:
+    """Grey out the X button of the server's console window. True if it is locked.
+
+    SAFETY: this only removes "Close" from that window's menu. It never closes,
+    kills or changes the server. When Java exits, the window closes by itself.
+    """
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    hwnd = _console_window_of(pid)
+    if not hwnd:
+        return False
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetSystemMenu.restype = wintypes.HMENU
+    user32.GetSystemMenu.argtypes = [wintypes.HWND, wintypes.BOOL]
+    user32.DeleteMenu.argtypes = [wintypes.HMENU, wintypes.UINT, wintypes.UINT]
+    user32.GetMenuState.argtypes = [wintypes.HMENU, wintypes.UINT, wintypes.UINT]
+    user32.GetMenuState.restype = wintypes.UINT
+    user32.DrawMenuBar.argtypes = [wintypes.HWND]
+    SC_CLOSE, MF_BYCOMMAND = 0xF060, 0x0
+    menu = user32.GetSystemMenu(hwnd, False)
+    if not menu:
+        return False
+    user32.DeleteMenu(menu, SC_CLOSE, MF_BYCOMMAND)
+    user32.DrawMenuBar(hwnd)
+    return user32.GetMenuState(menu, SC_CLOSE, MF_BYCOMMAND) == 0xFFFFFFFF  # = item gone
+
+
 def detect_running_server(cfg: Config, rcon: RconClient, state_file: Path, use_rcon: bool = True) -> tuple:
     """Is a server already running from cfg.server_dir? Returns (Detect, pid or None).
 
@@ -834,6 +904,7 @@ class ServerController:
     """Owns the server process. All state changes go through self._lock."""
 
     PING_EVERY_S = 5.0  # tunable: seconds between RCON checks while STARTING
+    LOCK_CLOSE_TRIES = 30  # polls to look for the server window before giving up
 
     def __init__(self, cfg: Config, rcon: RconClient, events: EventBus, gate=None):
         self.cfg = cfg
@@ -856,6 +927,9 @@ class ServerController:
         self._last_ping = 0.0
         self._warned_startup = False
         self._warned_stop = False
+        self._close_locked_pid: Optional[int] = None  # server window whose X is locked
+        self._close_try_pid: Optional[int] = None
+        self._close_tries = 0
 
     # ----- read-only properties -----------------------------------------
     @property
@@ -1207,6 +1281,33 @@ class ServerController:
             self._notify(change, clean=clean, message=message, kind=kind)
         elif message:
             self.events.post(kind, message)
+        self._lock_window_close()
+
+    def _lock_window_close(self) -> None:
+        """Grey out the server window's X button once per server process (see SECTION 1)."""
+        if not LOCK_SERVER_WINDOW_CLOSE:
+            return
+        with self._lock:
+            watching = self._state in (ServerState.STARTING, ServerState.RUNNING, ServerState.STOPPING)
+            pid = self.pid if watching else None
+        if pid is None or pid == self._close_locked_pid:
+            return
+        if pid != self._close_try_pid:
+            self._close_try_pid, self._close_tries = pid, 0
+        if self._close_tries >= self.LOCK_CLOSE_TRIES:
+            return
+        self._close_tries += 1
+        try:
+            locked = lock_console_close(pid)
+        except Exception as e:  # never let this disturb watching the server
+            get_log().warning("Could not lock the server window's X button: %s", e)
+            locked = False
+        if locked:
+            self._close_locked_pid = pid
+            self.events.post("info", "Server window: the X button is locked while the server runs "
+                                     "(stop it with 2 Stop or by typing stop there).")
+        elif self._close_tries == self.LOCK_CLOSE_TRIES:
+            get_log().info("Server window not found; its X button stays as it is.")
 
 
 # =====================================================================

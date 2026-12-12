@@ -1,6 +1,7 @@
 """Task 3 tests: server process controller."""
 from __future__ import annotations
 
+import os
 import time
 
 import psutil
@@ -346,3 +347,69 @@ def test_start_finds_java_installed_after_the_manager_opened(fake_env, monkeypat
     monkeypatch.setattr(sm, "common_java_locations", lambda: [Path(sys.executable)])
     ctl.start()  # no restart of the manager needed
     assert ctl.state is S.STARTING and cfg.java_path == Path(sys.executable)
+
+
+# ---------------------------------------------------------------------------
+# The server window's X button is locked while the server runs
+# ---------------------------------------------------------------------------
+class _LockRecorder:
+    def __init__(self, succeed=True):
+        self.calls, self.succeed = [], succeed
+
+    def __call__(self, pid):
+        self.calls.append(pid)
+        return self.succeed
+
+
+def test_server_window_close_is_locked_once_after_start(fake_env, monkeypatch):
+    rec = _LockRecorder()
+    monkeypatch.setattr(sm, "lock_console_close", rec)
+    cfg, ctl, events, rcon = _start_running(fake_env)
+    for _ in range(3):
+        ctl.poll()
+    assert rec.calls == [ctl.pid]
+    assert any("X button" in e.message for e in events.drain())
+    ctl.request_graceful_stop()
+    assert wait_for(lambda: ctl.state is S.STOPPED, 15, ctl.poll)
+    ctl.poll()
+    assert rec.calls == [rec.calls[0]]
+
+
+def test_server_window_lock_is_retried_then_given_up(fake_env, monkeypatch):
+    rec = _LockRecorder(succeed=False)
+    monkeypatch.setattr(sm, "lock_console_close", rec)
+    cfg, ctl, events, rcon = _start_running(fake_env)
+    for _ in range(sm.ServerController.LOCK_CLOSE_TRIES + 5):
+        ctl.poll()
+    assert len(rec.calls) == sm.ServerController.LOCK_CLOSE_TRIES
+    assert not any("X button" in e.message for e in events.drain())
+    ctl.request_graceful_stop()
+    assert wait_for(lambda: ctl.state is S.STOPPED, 15, ctl.poll)
+
+
+def test_reattached_server_window_is_locked(fake_env, monkeypatch):
+    rec = _LockRecorder()
+    monkeypatch.setattr(sm, "lock_console_close", rec)
+    make_cfg, make_controller = fake_env
+    cfg, ctl, events, rcon = _start_running(fake_env)
+    ctl2, _, _ = make_controller(cfg)
+    assert ctl2.attach_existing()
+    ctl2.poll()
+    assert rec.calls.count(ctl.pid) == 2  # once for each controller
+    ctl.request_graceful_stop()
+    assert wait_for(lambda: ctl.state is S.STOPPED, 15, ctl.poll)
+
+
+def test_server_window_lock_can_be_turned_off(fake_env, monkeypatch):
+    rec = _LockRecorder()
+    monkeypatch.setattr(sm, "lock_console_close", rec)
+    monkeypatch.setattr(sm, "LOCK_SERVER_WINDOW_CLOSE", False)
+    cfg, ctl, events, rcon = _start_running(fake_env)
+    ctl.poll()
+    assert rec.calls == []
+    ctl.request_graceful_stop()
+    assert wait_for(lambda: ctl.state is S.STOPPED, 15, ctl.poll)
+
+
+def test_lock_console_close_does_nothing_off_windows():
+    assert sm.lock_console_close(os.getpid()) is False

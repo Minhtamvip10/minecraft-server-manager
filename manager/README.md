@@ -343,6 +343,10 @@ Press **Retry save-on**, or type `save-on` in the server console. Don't ignore i
   Stop button, even inside `execute ... run`. Commands wait while a backup copies files.
 - **Closing the manager is safe.** The server has its own window and keeps running. A
   running backup finishes first.
+- **The server window can't be closed by a misclick.** While the server runs, the X button
+  of its window is greyed out. Stop it with **2 Stop**, by typing `stop` in that window, or
+  with Ctrl+C there (the server saves first). The window closes by itself once the server
+  has stopped. To turn this off, set `LOCK_SERVER_WINDOW_CLOSE = False` in SECTION 1.
 
 ## 9. Files
 
