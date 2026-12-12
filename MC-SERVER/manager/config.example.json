@@ -1,6 +1,6 @@
 {
   "_help": {
-    "about": "Settings for server_manager.py. Copy this file to config.json and change the values for your server. Use / in Windows paths (C:/MinecraftServer) or double backslashes (C:\\MinecraftServer). Keys starting with _ are ignored.",
+    "about": "Settings for server_manager.py and mod_manager.py (both read this same file). Copy this file to config.json and change the values for your server. Use / in Windows paths (C:/MinecraftServer) or double backslashes (C:\\MinecraftServer). Keys starting with _ are ignored.",
     "server_dir": "Folder that contains server.jar and server.properties.",
     "java_path": "Full path to java.exe, or just \"java\" to find Java automatically (JAVA_HOME, PATH, Program Files).",
     "java_args": "Arguments passed to java: the same as in your old start .bat file, without java.exe. -Xmx = max RAM, -jar = your server jar (for Forge/NeoForge use the arguments from its run.bat).",
@@ -22,7 +22,12 @@
     "shutdown_warnings_s": "In-game warnings before a scheduled shutdown, in seconds remaining.",
     "max_command_timers": "Maximum number of command timers at once.",
     "usage_sample_s": "Seconds between CPU/RAM readings.",
-    "usage_csv_min": "Minutes between rows in usage.csv."
+    "usage_csv_min": "Minutes between rows in usage.csv.",
+    "mods_dir": "Mod Manager: the mods folder. Leave empty for <server_dir>/mods. Must be inside server_dir.",
+    "mod_data_dir": "Mod Manager: its own folder for downloads, mod backups and cache. Leave empty for the 'mod-manager' folder next to config.json. Must not be inside the mods folder or backups_dir.",
+    "minecraft_version": "Mod Manager: the server's Minecraft version, e.g. 1.20.1. Leave empty to detect it from the server folder.",
+    "mod_loader": "Mod Manager: fabric, quilt, forge or neoforge. Leave empty to detect it from the server folder.",
+    "curseforge_api_key": "Mod Manager: your CurseForge API key (console.curseforge.com). Leave empty to turn CurseForge off, or set the CURSEFORGE_API_KEY environment variable instead. Do not share config.json if it holds a key."
   },
   "server_dir": "C:/MinecraftServer",
   "java_path": "C:/Program Files/Java/jdk-17/bin/java.exe",
@@ -45,5 +50,10 @@
   "shutdown_warnings_s": [600, 300, 60, 30, 10],
   "max_command_timers": 10,
   "usage_sample_s": 2,
-  "usage_csv_min": 5
+  "usage_csv_min": 5,
+  "mods_dir": "",
+  "mod_data_dir": "",
+  "minecraft_version": "",
+  "mod_loader": "",
+  "curseforge_api_key": ""
 }

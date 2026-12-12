@@ -8,6 +8,9 @@ Minecraft Java server. Keeping your world safe is its top priority.
 - The **manager is a separate window** with status, buttons, CPU/RAM graphs and
   messages.
 - **Closing the manager never stops the server.**
+- A second program, the **Mod Manager**, finds, installs, updates and removes mods. It
+  changes mods only while the server is stopped and no backup is running. See
+  [Mod Manager](#13-mod-manager).
 
 Works with vanilla, Fabric, Forge and NeoForge servers.
 
@@ -24,6 +27,7 @@ Works with vanilla, Fabric, Forge and NeoForge servers.
 10. [Giving the manager to someone else](#10-giving-the-manager-to-someone-else)
 11. [Test checklist](#11-test-checklist)
 12. [Changing the program](#12-changing-the-program)
+13. [Mod Manager](#13-mod-manager)
 
 ---
 
@@ -51,6 +55,7 @@ Works with vanilla, Fabric, Forge and NeoForge servers.
    and the backups relative to the manager folder. Inside `manager\` you need:
    - `server_manager.py`
    - `config.json` (and `config.example.json`, which explains every setting)
+   - `mod_manager.py`, `mod_api.py`, `mod_files.py`, `mod_deps.py` (the Mod Manager)
    - `requirements.txt`
    - `Start Manager.bat`
    - `README.md` and `README(summary)-ForUsers.txt`
@@ -139,7 +144,8 @@ rcon.password=CHOOSE-A-LONG-PASSWORD
 
 ### 3.3 First start
 
-1. Double-click **`Start Manager.bat`**.
+1. Double-click **`Start Manager.bat`** and press **1** (Server Manager). Pressing **2**
+   opens the [Mod Manager](#13-mod-manager) instead.
 2. Read **Messages** at the bottom of the window. The manager checks `config.json` and
    `server.properties` and lists any problem it finds.
 3. Press **1 Start**. A separate console window opens with the server log. The manager
@@ -153,6 +159,9 @@ If something goes wrong, see [Troubleshooting](#7-troubleshooting).
 Right-click `Start Manager.bat` → **Show more options** (Windows 11) → **Send to** →
 **Desktop (create shortcut)**.
 
+To skip the 1/2 menu, right-click the shortcut → **Properties** and add ` 1` (Server
+Manager) or ` 2` (Mod Manager) at the end of **Target**, after the closing quote.
+
 ### 3.5 Several servers
 
 **One package folder manages exactly one server.** For a second server, copy the whole
@@ -162,8 +171,9 @@ at the same time.
 
 **Before you copy:** stop the server and close the manager (a world copied while it runs
 can be inconsistent). **After you copy,** delete these files inside the copy's `manager\`
-folder if they exist: `server_state.json`, `manager.lock`, `manager.log`, `usage.csv`. They
-belong to the original. If you copy a package that contains the first server's world, also
+folder if they exist: `server_state.json`, `manager.lock`, `manager.log`, `usage.csv`,
+`mod_manager.log`, `mod_manager.lock`, `server-files.lock`, `server-files-lock.json` and the
+`mod-manager` folder. They belong to the original. If you copy a package that contains the first server's world, also
 replace it with the second server's files.
 
 Two servers on one PC must not share ports. In the copy, change:
@@ -325,7 +335,9 @@ Press **Retry save-on**, or type `save-on` in the server console. Don't ignore i
 | A backup is refused | Read the message. It names the reason: not enough disk space, the server is starting or stopping, RCON isn't answering, and so on. Nothing was copied, and old backups are untouched. |
 | Red banner **WORLD SAVING IS STILL OFF** | Press **Retry save-on**, or type `save-on` in the server console. |
 | **FAILED** state | The server crashed or its window was closed. Check `logs\latest.log` and `crash-reports\`. No automatic backup is made, on purpose. |
-| Something else | `manager.log` in the manager folder records everything the manager did. The RCON password is shown as `****`. |
+| "Not starting: the Mod Manager ... is changing the server files" | Mods are being installed or removed. Wait until the Mod Manager says it's done, then press **1 Start** again. |
+| "Backup refused: the Mod Manager ... is changing the server files" | A backup waits up to 2 minutes for a mod change to finish, then gives up without copying anything. Run the backup again afterwards. |
+| Something else | `manager.log` in the manager folder records everything the manager did. The RCON password is shown as `****`. The Mod Manager writes `mod_manager.log`. |
 
 ## 8. How it protects your world
 
@@ -347,6 +359,10 @@ Press **Retry save-on**, or type `save-on` in the server console. Don't ignore i
   of its window is greyed out. Stop it with **2 Stop**, by typing `stop` in that window, or
   with Ctrl+C there (the server saves first). The window closes by itself once the server
   has stopped. To turn this off, set `LOCK_SERVER_WINDOW_CLOSE = False` in SECTION 1.
+- **Mod changes never overlap a start or a backup.** Both programs share one Windows file
+  lock (`server-files.lock`). Starting the server, every backup copy, and every mod change
+  must hold it, so only one of them can run at a time. Windows releases the lock by itself
+  if a program crashes, so it can't get stuck.
 
 ## 9. Files
 
@@ -355,7 +371,9 @@ Press **Retry save-on**, or type `save-on` in the server console. Don't ignore i
 | File | What it is |
 |---|---|
 | `server_manager.py` | The program |
-| `Start Manager.bat` | Opens the program without a console window |
+| `mod_manager.py` | The Mod Manager window |
+| `mod_api.py`, `mod_files.py`, `mod_deps.py` | Mod Manager parts: Modrinth/CurseForge, safe file changes, dependency and compatibility checks |
+| `Start Manager.bat` | Opens either program (menu 1/2) without a console window |
 | `config.json` | Your settings (ready for the package layout) |
 | `config.example.json` | Example settings with explanations (`"_help"`) |
 | `requirements.txt` | The packages to install with pip |
@@ -363,6 +381,9 @@ Press **Retry save-on**, or type `save-on` in the server console. Don't ignore i
 | `manager.log` (+ `.1` `.2` `.3`) | *Created by the program.* What the manager did, max 1 MB each. |
 | `usage.csv` | *Created by the program.* CPU/RAM history. |
 | `server_state.json`, `manager.lock` | *Created by the program.* Used to reconnect to a running server and to allow only one manager. Don't delete them while the manager is open. |
+| `server-files.lock`, `server-files-lock.json` | *Created by both programs.* The shared lock for server files, and a note saying who holds it. Safe to leave; never delete them while either program is open. |
+| `mod_manager.log`, `mod_manager.lock` | *Created by the Mod Manager.* Its log, and the "only one Mod Manager" lock. |
+| `mod-manager\` | *Created by the Mod Manager* (setting `mod_data_dir`). `backups\` = every mod file it replaced or removed, `staging\` = downloads being checked, `cache\` = online lookups, `installed.json` = where each installed mod came from, `journal.json` = only exists while a mod change is being written. |
 
 **In the backups folder:** one folder per backup, containing the zip and
 `backup-info.json`. Folders starting with `.tmp-` are unfinished. The manager removes them
@@ -372,15 +393,18 @@ itself.
 
 **Send the whole package folder** (`MC-SERVER`), without your server and world:
 
-- `manager\` with `server_manager.py`, `Start Manager.bat`, `config.json`,
+- `manager\` with `server_manager.py`, `mod_manager.py`, `mod_api.py`, `mod_files.py`,
+  `mod_deps.py`, `Start Manager.bat`, `config.json`,
   `config.example.json`, `requirements.txt`, `README.md`, `README(summary)-ForUsers.txt`
 - an **empty** `SV\SV1`
 - an **empty** `backups`
 
-**Don't send:** `manager.log`, `usage.csv`, `server_state.json`, `manager.lock` (these are
-created on each PC), and never your server folder, world or backups.
+**Don't send:** `manager.log`, `usage.csv`, `server_state.json`, `manager.lock`,
+`mod_manager.log`, `mod_manager.lock`, `server-files.lock`, `server-files-lock.json` and the
+`mod-manager` folder (these are created on each PC), and never your server folder, world or backups.
 
-`config.json` only holds relative paths and no password, so it is safe to share. They need
+`config.json` only holds relative paths and no password, so it is safe to share, unless
+you put your CurseForge API key in it (`curseforge_api_key`): then empty that line first. They need
 **Python and Java**, put their server in `SV\SV1`, add the 3 RCON lines
 ([3.2](#32-turn-on-rcon-in-serverproperties)) and double-click `Start Manager.bat`. The first run installs the two
 helper packages by itself. The RCON password stays only in their `server.properties`.
@@ -402,6 +426,18 @@ Do this once after setup:
 - [ ] Type `stop` in the server console. The manager shows STOPPED (not FAILED) and makes
       a backup.
 
+Mod Manager (with the server stopped, after a backup):
+
+- [ ] `Start Manager.bat` → **2**. The status line is green, and **Minecraft** and
+      **Loader** show your server's version and loader.
+- [ ] **Installed mods** lists your mods. Press **Identify online**; most get a **Source**.
+- [ ] Start the server with the Server Manager. The Mod Manager turns red and **Remove** /
+      **Install** stay disabled. Stop the server again.
+- [ ] **Browse & install** → search a small server-side mod → pick a version →
+      **Install selected version...** → read the plan → **Install**. Start the server and
+      press **Check server log...**.
+- [ ] Remove that mod again. It appears in **Open mod backups**.
+
 ## 12. Changing the program
 
 - **Settings:** change `config.json`, then close and reopen the manager.
@@ -416,7 +452,7 @@ Do this once after setup:
 | 1 | Imports & constants |
 | 2 | Config |
 | 3 | Logging |
-| 4 | Event queue |
+| 4 | Event queue, shared server-files lock |
 | 5 | RCON |
 | 6 | Server process |
 | 7 | Backups |
@@ -424,3 +460,100 @@ Do this once after setup:
 | 9 | CPU/RAM |
 | 10 | Window |
 | 11 | Startup |
+
+The Mod Manager is split by job: `mod_api.py` (Modrinth and CurseForge), `mod_files.py`
+(reading jars and the safe file changes), `mod_deps.py` (dependencies and compatibility)
+and `mod_manager.py` (the window). It reuses the config, logging, theme and server
+detection from `server_manager.py`.
+
+## 13. Mod Manager
+
+Open it with `Start Manager.bat` → **2**. It reads the same `config.json` and can be open
+at the same time as the Server Manager.
+
+### When it can change mods
+
+Installing, updating and removing work only when **all** of these are true. Otherwise the
+buttons are greyed out and the red status line says why.
+
+- **The server is stopped**, not running, starting or stopping. The Mod Manager asks the
+  Server Manager's state file and also looks for a Java process running from the server
+  folder. **If it can't tell, it refuses.**
+- **Nothing else is using the server files:** no backup copy, no server start, and no other
+  mod change. This is the shared lock described in
+  [How it protects your world](#8-how-it-protects-your-world).
+- **The paths in `config.json` are valid.**
+
+It checks the server again right before it writes anything. If a server shows up during
+a change, the change is undone.
+
+### Installed mods
+
+- Lists every `.jar` directly in the mods folder, with name, version, loader, Minecraft
+  versions, source and a **Check**. Subfolders and `.disabled` files are left alone.
+- **Identify online** looks up each file's checksum on Modrinth (and on CurseForge if you
+  have a key). This is how it knows exactly which mod and version a file is.
+- **Remove selected...** *moves* the files to `mod-manager\backups\<date>-remove`. It never
+  deletes them. It warns you if other installed mods need them.
+- **Check server log...** scans `logs\latest.log` and the newest crash report for known
+  mod loading errors. Use it after the first start with new mods.
+
+### Browse & install
+
+1. Pick **Modrinth** or **CurseForge**, type a search, and press Enter.
+2. Select a mod. Only versions for your loader and Minecraft version are listed.
+3. Select a version and press **Install selected version...**.
+4. The Mod Manager downloads the mod and every **required** dependency to
+   `mod-manager\staging`. It checks each download's size and checksum and that the jar
+   is valid, then reads its metadata. Nothing is in the mods folder yet.
+5. A plan window shows each file: **install**, **UPDATE / REPLACE**, **keep installed**
+   or **MISSING**.
+   - Replacing a file needs the **Replace** box ticked. The old file goes to
+     `mod-manager\backups`.
+   - Warnings need the **I have read the warnings** box ticked.
+   - **Install** stays disabled when something is incompatible, or when a required
+     dependency can't be found. In that case it tells you what's missing instead of
+     guessing.
+6. **Install** writes the whole plan as one change. If anything fails, every file is put
+   back as it was.
+
+Optional dependencies are listed but never installed automatically.
+
+### What the Check column means
+
+| Check | Meaning |
+|---|---|
+| **Compatible (metadata)** | The loader, Minecraft version and dependencies in the mod's own metadata match this server. **Not a guarantee.** Start the server and use **Check server log**. |
+| **Potentially incompatible** | Something doesn't match cleanly. Examples: an installed dependency outside the asked version range, a beta or alpha version, a Fabric mod on Quilt, or an online listing for other Minecraft versions. Read the text. |
+| **Unknown** | Not enough information to decide, for example no metadata or a version rule it can't read. |
+| **Incompatible** | Wrong loader or Minecraft version, a client-only mod, a missing required mod, the same mod installed twice, or a mod that declares a conflict with one you have. |
+
+### If something was interrupted
+
+If the PC or the program stops in the middle of a mod change, the next start shows
+**Interrupted mod change found** and a **Recover...** button. With the server stopped,
+Recover puts every file the change touched back as it was, using the backups it made
+first. Files it can't positively identify are not deleted.
+
+### Settings in `config.json`
+
+All are optional. Empty means "use the default".
+
+| Setting | Default | What it is |
+|---|---|---|
+| `mods_dir` | `<server_dir>/mods` | The mods folder. Must be inside `server_dir`. |
+| `mod_data_dir` | `mod-manager` next to `config.json` | Downloads, mod backups, cache. Not inside the mods folder or `backups_dir`. |
+| `minecraft_version` | detected | For example `"1.20.1"`. Set it if detection fails. |
+| `mod_loader` | detected | `"fabric"`, `"quilt"`, `"forge"` or `"neoforge"`. |
+| `curseforge_api_key` | CurseForge off | Your own key from <https://console.curseforge.com>. You can also set the `CURSEFORGE_API_KEY` environment variable instead. The key is shown as `****` in the logs. |
+
+### Limits
+
+- The checks read the mods' metadata. They can't find every conflict, because some only
+  show up when the server runs. Always start the server once and use **Check server log**.
+- A server started by hand (its own `.bat`) is detected only if it's a Java process
+  running from the server folder.
+- Mod backups are never deleted automatically. Clear old folders in
+  `mod-manager\backups` yourself.
+- Some CurseForge authors block downloads by other programs. Those mods are marked
+  Incompatible with a note to download them from the website.

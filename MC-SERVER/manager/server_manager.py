@@ -167,6 +167,12 @@ class Config:
     max_command_timers: int = 10
     usage_sample_s: float = 2.0
     usage_csv_min: int = 5
+    # --- Mod Manager (mod_manager.py). All optional: empty = default / auto-detect ---
+    mods_dir: Optional[Path] = None      # empty -> <server_dir>/mods
+    mod_data_dir: Optional[Path] = None  # empty -> <manager folder>/mod-manager
+    minecraft_version: str = ""          # empty -> detected from the server folder
+    mod_loader: str = ""                 # empty -> detected (fabric, forge, neoforge, quilt)
+    curseforge_api_key: str = ""         # empty -> CurseForge off (or env CURSEFORGE_API_KEY)
     # --- read from server.properties (not from config.json) ---
     level_name: str = "world"
 
@@ -177,9 +183,12 @@ _INT_RULES = {"keep_backups": (1, 1000), "backup_interval_min": (1, 100000), "zi
               "rcon_port": (1, 65535), "startup_timeout_s": (1, 86400), "stop_timeout_s": (1, 86400),
               "max_command_timers": (1, 1000), "usage_csv_min": (1, 100000)}
 _NUMBER_KEYS = ("save_flush_timeout_s", "rcon_timeout_s", "usage_sample_s")
-_STR_KEYS = ("backup_zip_name", "rcon_host", "rcon_password")
+_STR_KEYS = ("backup_zip_name", "rcon_host", "rcon_password",
+             "minecraft_version", "mod_loader", "curseforge_api_key")
 _STR_LIST_KEYS = ("java_args", "exclude_dirs", "exclude_files", "process_names")
 PATH_KEYS = ("server_dir", "java_path", "backups_dir")
+OPTIONAL_PATH_KEYS = ("mods_dir", "mod_data_dir")  # "" (or missing) = use the default
+MOD_DATA_DIR_DEFAULT = "mod-manager"
 _CONFIG_FIELDS = {f for f in Config.__dataclass_fields__} - {"manager_dir", "level_name"}
 
 
@@ -345,7 +354,7 @@ def _validate_types(data: dict) -> None:
     w = data.get("shutdown_warnings_s")
     if w is not None and not (isinstance(w, list) and all(is_int(x) and x > 0 for x in w)):
         bad("shutdown_warnings_s", "a list of whole numbers of seconds, like [600, 60, 10]")
-    for key in PATH_KEYS:
+    for key in PATH_KEYS + OPTIONAL_PATH_KEYS:
         if key in data and not isinstance(data[key], str):
             bad(key, "a path in quotes")
         # "D:\backups\new" is valid JSON, but \b and \n become invisible control
@@ -409,6 +418,11 @@ def load_config(path: Path) -> Config:
     kwargs = dict(data)
     for key in PATH_KEYS:
         kwargs[key] = (resolve_java if key == "java_path" else _resolve_path)(str(data[key]), base)
+    # Mod Manager paths: an empty value means "use the default". They are only
+    # resolved here; mod_manager.py checks them before it changes anything.
+    kwargs["mods_dir"] = (_resolve_path(data["mods_dir"], base) if data.get("mods_dir")
+                          else kwargs["server_dir"] / "mods")
+    kwargs["mod_data_dir"] = _resolve_path(data.get("mod_data_dir") or MOD_DATA_DIR_DEFAULT, base)
     try:
         cfg = Config(manager_dir=base, **kwargs)
     except TypeError as e:
@@ -427,7 +441,8 @@ def load_config(path: Path) -> Config:
         cfg.rcon_password = props.get("rcon.password", "")
     cfg.level_name = props.get("level-name", "") or "world"
     # SAFETY: every secret is registered so the log filter can hide it.
-    for secret in (cfg.rcon_password, props.get("rcon.password", ""), props.get("r.password", "")):
+    for secret in (cfg.rcon_password, props.get("rcon.password", ""), props.get("r.password", ""),
+                   cfg.curseforge_api_key):
         register_secret(secret)
     return cfg
 
@@ -522,10 +537,167 @@ def get_log() -> logging.Logger:
 #   BackupManager.copy_phase- set while files are being copied
 #   RconClient._lock        - one RCON command at a time
 #   Scheduler._lock         - the timer list
+#   ServerFilesLock         - SHARED with the Mod Manager (another program):
+#                             server start, backup copy, mod install/remove
 #
 # SAFETY: background threads never touch tkinter widgets directly;
 #         tkinter is not thread-safe and would crash or freeze.
 # Safe to change: nothing here needs changing.
+
+FILES_LOCK_NAME = "server-files.lock"           # the lock itself (next to config.json)
+FILES_LOCK_INFO_NAME = "server-files-lock.json"  # who holds it - only used for messages
+
+
+class ServerFilesLock:
+    """SAFETY: ONE lock for every operation that must not overlap with a change
+    to the server's files, shared by the Server Manager AND the Mod Manager:
+
+        Server Manager: starting the server, a backup copying the files
+        Mod Manager:    installing, replacing or removing mod files
+
+    It is an operating-system file lock (msvcrt on Windows, flock elsewhere)
+    on <manager folder>/server-files.lock, so it also works between the two
+    programs, not only between threads. The OS releases it when the process
+    that holds it ends - even after a crash or a kill - so it can never stay
+    "stuck", and nothing ever has to guess that a lock is stale.
+
+    server-files-lock.json only says WHO holds the lock, for messages. It is
+    never used to decide whether the lock is free (an old file left by a crash
+    is ignored once its process is gone, see holder()).
+    """
+
+    POLL_S = 0.1
+
+    def __init__(self, folder: Path, app: str):
+        self.path = Path(folder) / FILES_LOCK_NAME
+        self.info_path = Path(folder) / FILES_LOCK_INFO_NAME
+        self.app = app
+        self._thread_lock = threading.Lock()  # threads of THIS program
+        self._handle = None
+
+    def acquire(self, operation: str, timeout: float = 0.0) -> bool:
+        """Take the lock, waiting up to timeout seconds. True if taken."""
+        deadline = time.monotonic() + max(timeout, 0.0)
+        got = (self._thread_lock.acquire(timeout=timeout) if timeout > 0
+               else self._thread_lock.acquire(blocking=False))
+        if not got:
+            return False
+        try:
+            while True:
+                handle = self._try_os_lock()
+                if handle is not None:
+                    self._handle = handle
+                    self._write_info(operation)
+                    return True
+                if time.monotonic() >= deadline:
+                    self._thread_lock.release()
+                    return False
+                time.sleep(self.POLL_S)
+        except BaseException:
+            self._thread_lock.release()
+            raise
+
+    def release(self) -> None:
+        handle, self._handle = self._handle, None
+        if handle is None:
+            return
+        try:
+            info = _read_state_file(self.info_path)
+            if info and info.get("pid") == os.getpid():
+                self.info_path.unlink()
+        except OSError:
+            pass
+        _os_unlock(handle)
+        self._thread_lock.release()
+
+    def held(self) -> bool:
+        """True while THIS object holds the lock."""
+        return self._handle is not None
+
+    def is_free(self) -> bool:
+        """Check by taking and releasing the lock at once. Never waits and writes
+        nothing (the info file is left alone), so a check is invisible to others."""
+        if not self._thread_lock.acquire(blocking=False):
+            return False
+        try:
+            handle = self._try_os_lock()
+            if handle is None:
+                return False
+            _os_unlock(handle)
+            return True
+        finally:
+            self._thread_lock.release()
+
+    def holder(self) -> Optional[dict]:
+        """Who holds the lock (from the info file), or None if unknown/nobody.
+        The entry is only believed if that process is still alive (same PID and
+        start time), so a file left behind by a crash is ignored."""
+        info = _read_state_file(self.info_path)
+        if psutil is None or not isinstance(info, dict) or not info.get("pid"):
+            return None
+        try:
+            p = psutil.Process(int(info["pid"]))
+            if abs(p.create_time() - float(info.get("create_time", 0))) > 2:
+                return None
+        except (psutil.Error, ValueError, TypeError, AttributeError):
+            return None
+        return info
+
+    def describe_holder(self) -> str:
+        """'the Mod Manager (installing mods, PID 1234, since 18:05:01)' or a fallback."""
+        info = self.holder()
+        if info is None:
+            return "another program"
+        since = info.get("since", "")
+        return (f"the {info.get('app', 'other program')} ({info.get('operation', 'busy')}, "
+                f"PID {info.get('pid')}{', since ' + since if since else ''})")
+
+    def _try_os_lock(self):
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            f = open(self.path, "a+b")
+        except OSError:
+            return None
+        try:
+            if IS_WINDOWS:
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f
+        except OSError:
+            f.close()
+            return None
+
+    def _write_info(self, operation: str) -> None:
+        try:
+            create_time = psutil.Process(os.getpid()).create_time() if psutil else 0.0
+        except psutil.Error:
+            create_time = 0.0
+        data = {"app": self.app, "operation": operation, "pid": os.getpid(),
+                "create_time": create_time, "since": datetime.now().strftime("%H:%M:%S")}
+        tmp = self.info_path.with_suffix(".tmp")
+        try:
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            os.replace(tmp, self.info_path)
+        except OSError:
+            pass  # only used for messages
+
+
+def _os_unlock(handle) -> None:
+    try:
+        if IS_WINDOWS:
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+    handle.close()
 
 @dataclass
 class Event:
@@ -912,6 +1084,9 @@ class ServerController:
         self.events = events
         self.gate = gate or NullGate()  # the backup system (see SECTION 7)
         self.state_file = cfg.manager_dir / STATE_FILE_NAME
+        # SAFETY: shared with the Mod Manager (see SECTION 4). Lock order is always
+        # files_lock first, then self._lock - never the other way round.
+        self.files_lock = ServerFilesLock(cfg.manager_dir, "Server Manager")
         self._lock = threading.RLock()
         self._listeners: list = []
         self._state = ServerState.STOPPED
@@ -1057,8 +1232,30 @@ class ServerController:
             return False
 
     # ----- actions -------------------------------------------------------------
+    FILES_LOCK_WAIT_S = 2.0  # tunable: how long start() waits for the shared files lock
+
+    def files_busy(self) -> bool:
+        """True while another program/thread holds the shared files lock
+        (e.g. the Mod Manager is installing mods)."""
+        return not self.files_lock.is_free()
+
     def start(self) -> None:
         """Start the server in a new CMD window. Raises ManagerError if unsafe."""
+        # SAFETY: never start while the Mod Manager changes mod files (or a backup
+        # copies the files). The lock is held until the java process exists, so the
+        # Mod Manager - which checks for that process while holding the same lock -
+        # can never change a mod while the server is starting.
+        if not self.files_lock.acquire("starting the server", timeout=self.FILES_LOCK_WAIT_S):
+            raise ManagerError(f"Not starting: {self.files_lock.describe_holder()} is changing the "
+                               "server files right now. Start again when it has finished.")
+        try:
+            change = self._start_locked()
+        finally:
+            self.files_lock.release()
+        self._notify(change, message=f"Server process started (PID {self.pid}). "
+                                     "Waiting for RCON to answer...")
+
+    def _start_locked(self) -> Optional[tuple]:
         with self._lock:
             if self._state not in (ServerState.STOPPED, ServerState.FAILED):
                 raise ManagerError(f"The server is already running (state {self._state.value}).")
@@ -1113,9 +1310,7 @@ class ServerController:
                 self._write_state_file()
             except OSError as e:
                 get_log().warning("Could not write %s: %s", self.state_file, e)
-            change = self._set_state(ServerState.STARTING)
-        self._notify(change, message=f"Server process started (PID {self.pid}). "
-                                     "Waiting for RCON to answer...")
+            return self._set_state(ServerState.STARTING)
 
     def attach_existing(self) -> bool:
         """Watch a server that was already running when this program opened."""
@@ -1880,11 +2075,29 @@ class BackupManager:
         self.events.post("info", msg)
         return info
 
+    FILES_LOCK_WAIT_S = 120  # tunable: how long a backup waits for the Mod Manager to finish
+
+    def _take_files_lock(self):
+        """SAFETY: hold the shared files lock (SECTION 4) during the copy, so the
+        Mod Manager can't install or remove mods while the files are copied."""
+        lock = getattr(self.controller, "files_lock", None)
+        if lock is None:
+            return None
+        if not lock.acquire("copying files for a backup", timeout=self.FILES_LOCK_WAIT_S):
+            raise BackupError(f"Backup refused: {lock.describe_holder()} is changing the server "
+                              "files (for example installing mods). Nothing was copied.")
+        return lock
+
     def _online_copy(self, snapshot: Path) -> tuple:
         """Copy the files of a RUNNING server with world saving paused."""
         ctl = self.controller
-        with self.user_commands_lock:
-            return self._online_copy_locked(snapshot, ctl)
+        lock = self._take_files_lock()
+        try:
+            with self.user_commands_lock:
+                return self._online_copy_locked(snapshot, ctl)
+        finally:
+            if lock is not None:
+                lock.release()
 
     def _online_copy_locked(self, snapshot: Path, ctl) -> tuple:
         # SAFETY: copy_phase is set while holding the controller lock, so a
@@ -1925,6 +2138,14 @@ class BackupManager:
 
     def _offline_copy(self, snapshot: Path) -> tuple:
         """Copy the files of a STOPPED server (nothing is writing them)."""
+        lock = self._take_files_lock()
+        try:
+            return self._offline_copy_locked(snapshot)
+        finally:
+            if lock is not None:
+                lock.release()
+
+    def _offline_copy_locked(self, snapshot: Path) -> tuple:
         ctl = self.controller
         with ctl.lock:  # SAFETY: start() checks copy_phase under the same lock
             if ctl.state not in (ServerState.STOPPED, ServerState.FAILED):
@@ -2041,7 +2262,8 @@ class Timer:
         if self.action == "shutdown":
             return "Shutdown"
         if self.action == "start":
-            return "Start server (waiting for stop/backup to finish)" if self.waiting else "Start server"
+            return ("Start server (waiting for stop/backup/mod changes to finish)" if self.waiting
+                    else "Start server")
         return f"Command: {self.command}"
 
 
@@ -2193,19 +2415,25 @@ class Scheduler:
                 self.run_async(self._say, f"say [Server] Shutting down in {_fmt_seconds(w)}")
         if now_waiting:
             self.events.post("info", "Start timer reached zero: waiting for the server to finish "
-                                     "stopping / the backup copy to finish before starting.")
+                                     "stopping / the backup copy / mod changes to finish before starting.")
         for t in due:
             self._fire(t)
         if due or now_waiting:
             self._changed()
 
     def _start_must_wait(self) -> bool:
-        """SAFETY: don't start while the server is still stopping, or while a
-        backup copies the stopped server's files (start would be refused)."""
+        """SAFETY: don't start while the server is still stopping, while a backup
+        copies the stopped server's files, or while the Mod Manager changes mod
+        files (start would be refused)."""
         if self.controller.state is ServerState.STOPPING:
             return True
         gate = getattr(self.controller, "gate", None)
-        return bool(gate is not None and gate.copy_in_progress() and gate.copy_is_offline())
+        if gate is not None and gate.copy_in_progress() and gate.copy_is_offline():
+            return True
+        files_busy = getattr(self.controller, "files_busy", None)
+        return bool(files_busy is not None
+                    and self.controller.state in (ServerState.STOPPED, ServerState.FAILED)
+                    and files_busy())
 
     def _say(self, text: str) -> None:
         try:
@@ -3299,7 +3527,10 @@ def release_instance_lock(handle) -> None:
 
 def show_startup_error(text: str) -> None:
     """Show an error popup (the program may run without a console window)."""
-    print(text, file=sys.stderr)
+    try:  # a console that can't show a character in a path must not hide the popup
+        print(text, file=sys.stderr)
+    except Exception:
+        pass
     if tk is None:
         return
     try:

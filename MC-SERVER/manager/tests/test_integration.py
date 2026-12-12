@@ -173,11 +173,11 @@ def test_launcher_checks_python_and_installs_packages():
     # every error message waits for a key press, so the window doesn't vanish
     assert bat.count("pause") >= 3
     # the old launcher line must keep working for paths with spaces
-    assert '"%~dp0server_manager.py"' in bat
+    assert '"%~dp0%APP%"' in bat and 'set "APP=mod_manager.py"' in bat
     # the window launcher must belong to the Python that was checked
     assert 'if "%PYCON%"=="python"' in bat and "pyw -3" in bat
     # no windowless launcher: run with a console so errors stay visible
-    assert '%PYCON% "%~dp0server_manager.py"' in bat
+    assert '%PYCON% "%~dp0%APP%"' in bat
 
 
 def test_single_instance_lock(tmp_path, monkeypatch):

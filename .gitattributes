@@ -1,3 +1,4 @@
-# keep Windows line endings exactly as stored
-*.bat -text
-*.txt -text
+* text=auto
+# Windows files keep Windows line endings, whatever PC uploads them
+*.bat text eol=crlf
+*.txt text eol=crlf

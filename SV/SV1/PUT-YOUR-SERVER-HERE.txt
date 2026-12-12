@@ -1,4 +1,0 @@
-Put your Minecraft server files in THIS folder (SV1):
-server.jar (or your launcher files), eula.txt, server.properties, world ...
-
-Then see the Quick start in the main README.

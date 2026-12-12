@@ -1,13 +1,17 @@
-# created by the manager on each PC - never commit
-manager.log*
-usage.csv
-server_state.json
-manager.lock
+# Files the programs create on each PC - they never belong in the download
 __pycache__/
-*.pyc
 .pytest_cache/
-# your server and your backups stay on your PC
-SV/SV1/*
-!SV/SV1/PUT-YOUR-SERVER-HERE.txt
-backups/*
-!backups/.gitkeep
+*.pyc
+*.log
+*.log.[0-9]
+*.lock
+server_state.json
+server-files-lock.json
+usage.csv
+MC-SERVER/manager/mod-manager/
+
+# Your own server, world and backups stay on your PC (only the placeholders are shared)
+MC-SERVER/SV/SV1/*
+!MC-SERVER/SV/SV1/\[server.jar should be in there\].txt
+MC-SERVER/backups/*
+!MC-SERVER/backups/\[backups are saved here\].txt
