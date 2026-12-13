@@ -3,6 +3,12 @@
 **A small Windows program for running a Minecraft Java server, plus a Mod Manager for its mods.**
 No web panel, no Docker, no database.
 
+## Top priorities
+
+- **Lightweight.** Plain Python with two small packages (`rcon`, `psutil`). No web panel, Docker or database.
+- **Data integrity.** Backups are verified, unsafe backups are refused, and the server is never force-killed on its own.
+- **Fully customizable.** Change settings in `config.json`, colours in `THEME`, or the commented source itself (MIT license).
+
 ![The Server Manager window (demo data)](docs/screenshot.png)
 
 [![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/tamminh150809)
