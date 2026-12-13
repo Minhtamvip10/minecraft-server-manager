@@ -1,0 +1,6 @@
+Server1-Installer creates each server in its own folder here: servers\<name>\
+  server\    the Minecraft server (server.properties, world, mods ...)
+  manager\   that server's config.json, logs and manager data
+  backups\   that server's backups
+
+Open them with ServerStarter.bat. Your servers are never uploaded (see .gitignore).

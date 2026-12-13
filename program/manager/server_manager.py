@@ -304,10 +304,34 @@ def java_warning(cfg: "Config") -> Optional[str]:
     return None
 
 
-def window_title(cfg: "Config") -> str:
-    """Window title; shows the package folder (e.g. MC-SERVER) so several managers can be told apart."""
+def installation_name(config_path: Path) -> str:
+    """The server installation this config belongs to: the folder that contains the
+    manager folder (servers/<Name>/manager/config.json -> <Name>)."""
+    return Path(config_path).resolve().parent.parent.name
+
+
+def window_title(cfg: "Config", app_title: str = APP_TITLE) -> str:
+    """Window title with the server installation's name (e.g. "... - ServerA"), so the
+    managers of several servers can be told apart."""
     name = cfg.manager_dir.parent.name
-    return f"{APP_TITLE} - {name}" if name else APP_TITLE
+    return f"{app_title} - {name}" if name else app_title
+
+
+def missing_packages_text(missing: list) -> str:
+    """What to tell the user when rcon/psutil are not installed."""
+    req = Path(__file__).resolve().parent / "requirements.txt"
+    return (f"Missing Python package(s): {', '.join(missing)}.\n\n"
+            "Start the managers with ServerStarter.bat: it installs them by itself.\n"
+            f"Or open CMD and run:\n    python -m pip install -r \"{req}\"")
+
+
+def config_missing_text(config_path: Path, app_title: str = APP_TITLE) -> str:
+    """The manager was started without a usable config.json (e.g. double-clicked
+    inside the shared program folder)."""
+    return (f"{app_title}: no config.json at\n{config_path}\n\n"
+            "Open the managers with ServerStarter.bat (in the main Server1 folder). It starts them "
+            "with the config.json of the server you pick. A new server is set up with "
+            "Server1-Installer.bat.")
 
 
 def server_files_problem(cfg: "Config") -> Optional[str]:
@@ -445,6 +469,23 @@ def load_config(path: Path) -> Config:
                    cfg.curseforge_api_key):
         register_secret(secret)
     return cfg
+
+
+EULA_URL = "https://aka.ms/MinecraftEULA"
+
+
+def eula_state(server_dir: Path) -> Optional[bool]:
+    """True/False = what eula.txt says; None = no eula.txt yet (the first start creates it)."""
+    path = Path(server_dir) / "eula.txt"
+    if not path.is_file():
+        return None
+    return parse_properties(path).get("eula", "").strip().lower() == "true"
+
+
+def eula_text(server_dir: Path) -> str:
+    return (f"The Minecraft EULA is not accepted for this server, so it stops right after starting. "
+            f"Read it at {EULA_URL}. To accept it, open {Path(server_dir) / 'eula.txt'}, "
+            "change eula=false to eula=true, save, and press 1 Start again.")
 
 
 def check_server_properties(props: dict, cfg: Config) -> list:
@@ -1429,8 +1470,19 @@ class ServerController:
                 else:
                     exited_ok = code == 0
                 clean = exited_ok and not self._new_crash_report()
+                # Minecraft checks the EULA before it loads anything and then exits with
+                # code 0, which looks like a clean stop. A server that quits on its own
+                # while STARTING with the EULA not accepted changed nothing: say why it
+                # stopped, and make no post-shutdown backup (it would contain no world
+                # and fail its check). Every other exit keeps the rules above.
+                eula_refused = (state is ServerState.STARTING and not self._stop_requested
+                                and eula_state(self.cfg.server_dir) is not True)
                 self._clear_process()
-                if clean:
+                if eula_refused:
+                    change = self._set_state(ServerState.STOPPED)
+                    clean = False
+                    kind, message = "warn", eula_text(self.cfg.server_dir)
+                elif clean:
                     change = self._set_state(ServerState.STOPPED)
                     message = "Server stopped."
                 else:
@@ -3555,6 +3607,8 @@ def post_startup_checks(cfg: Config, events: EventBus) -> None:
     problem = java_problem(cfg) or java_warning(cfg)
     if problem:
         events.post("warn", problem)
+    if not files_problem and eula_state(cfg.server_dir) is False:
+        events.post("warn", eula_text(cfg.server_dir))
     removed = cleanup_stale_tmp(cfg.backups_dir)
     if removed:
         events.post("info", "Removed unfinished backup folder(s) left from an interrupted run: "
@@ -3565,15 +3619,23 @@ def main(argv: Optional[list] = None) -> int:
     import argparse
     parser = argparse.ArgumentParser(description=APP_TITLE)
     parser.add_argument("--config", default=str(Path(__file__).resolve().parent / "config.json"),
-                        help="path to config.json (default: next to this file)")
+                        help="path to the server's manager/config.json (ServerStarter passes it; "
+                             "default: next to this file)")
     args = parser.parse_args(argv)
     config_path = Path(args.config).resolve()
+    # SAFETY: without a config there is no server to manage. Stop BEFORE the log and
+    # lock files are created, so nothing is written into the shared program folder.
+    if not config_path.is_file():
+        show_startup_error(config_missing_text(config_path))
+        return 2
 
     log = setup_logging(config_path.parent / LOG_FILE_NAME)
-    log.info("===== %s starting (Python %s) =====", APP_TITLE, sys.version.split()[0])
+    log.info("===== %s starting (Python %s, config %s) =====", APP_TITLE, sys.version.split()[0],
+             config_path)
     lock = acquire_instance_lock(config_path.parent / INSTANCE_LOCK_NAME)
     if lock is None:
-        text = "The Minecraft Server Manager is already open. Use the window that is already running."
+        text = (f"The Minecraft Server Manager for {installation_name(config_path)} is already open. "
+                "Use the window that is already running.")
         log.warning(text)
         show_startup_error(text)
         return 4
@@ -3591,8 +3653,7 @@ def main(argv: Optional[list] = None) -> int:
 
 def _main_locked(config_path: Path, log: logging.Logger) -> int:
     if MISSING_DEPENDENCIES:
-        text = (f"Missing Python package(s): {', '.join(MISSING_DEPENDENCIES)}.\n\n"
-                "Open CMD in the manager folder and run:\n    pip install -r requirements.txt")
+        text = missing_packages_text(MISSING_DEPENDENCIES)
         log.error(text)
         show_startup_error(text)
         return 3

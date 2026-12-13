@@ -561,7 +561,7 @@ if tk is not None:
             super().__init__()
             self.svc = svc
             self.s = svc.s
-            self.title(APP_TITLE)
+            self.title(sm.window_title(svc.cfg, APP_TITLE))
             self.minsize(1000, 700)
             sm.apply_dark_theme(self)
             self._extra_styles()
@@ -1114,14 +1114,22 @@ def main(argv: Optional[list] = None) -> int:
     import argparse
     parser = argparse.ArgumentParser(description=APP_TITLE)
     parser.add_argument("--config", default=str(Path(__file__).resolve().parent / "config.json"),
-                        help="path to config.json (default: next to this file)")
+                        help="path to the server's manager/config.json (ServerStarter passes it; "
+                             "default: next to this file)")
     args = parser.parse_args(argv)
     config_path = Path(args.config).resolve()
+    # SAFETY: no config = no server. Stop before any log/lock file is written into
+    # the shared program folder.
+    if not config_path.is_file():
+        show_error(sm.config_missing_text(config_path, APP_TITLE))
+        return 2
     log = sm.setup_logging(config_path.parent / LOG_FILE_NAME)
-    log.info("===== %s starting (Python %s) =====", APP_TITLE, sys.version.split()[0])
+    log.info("===== %s starting (Python %s, config %s) =====", APP_TITLE, sys.version.split()[0],
+             config_path)
     lock = sm.acquire_instance_lock(config_path.parent / INSTANCE_LOCK_NAME)
     if lock is None:
-        show_error("The Mod Manager is already open. Use the window that is already running.")
+        show_error(f"The Mod Manager for {sm.installation_name(config_path)} is already open. "
+                   "Use the window that is already running.")
         return 4
     try:
         return _main_locked(config_path, log)
@@ -1136,8 +1144,7 @@ def main(argv: Optional[list] = None) -> int:
 
 def _main_locked(config_path: Path, log) -> int:
     if sm.MISSING_DEPENDENCIES:
-        text = (f"Missing Python package(s): {', '.join(sm.MISSING_DEPENDENCIES)}.\n\n"
-                "Open CMD in the manager folder and run:\n    pip install -r requirements.txt")
+        text = sm.missing_packages_text(sm.MISSING_DEPENDENCIES)
         log.error(text)
         show_error(text)
         return 3

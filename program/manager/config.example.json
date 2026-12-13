@@ -1,10 +1,10 @@
 {
   "_help": {
-    "about": "Settings for server_manager.py and mod_manager.py (both read this same file). Copy this file to config.json and change the values for your server. Use / in Windows paths (C:/MinecraftServer) or double backslashes (C:\\MinecraftServer). Keys starting with _ are ignored.",
-    "server_dir": "Folder that contains server.jar and server.properties.",
+    "about": "Every setting of server_manager.py and mod_manager.py, explained. You normally never copy this file: Server1-Installer writes each server's own servers/<name>/manager/config.json, and both managers of that server read it. To change a setting, edit that config.json (any key from this file may be added there). Paths starting with ../ are measured from that manager folder, so the whole Server1 folder can be moved. Use / in Windows paths (C:/MinecraftServer) or double backslashes (C:\\MinecraftServer). Keys starting with _ are ignored.",
+    "server_dir": "Folder that contains server.jar and server.properties. Installer default: ../server (the server folder next to this manager folder).",
     "java_path": "Full path to java.exe, or just \"java\" to find Java automatically (JAVA_HOME, PATH, Program Files).",
     "java_args": "Arguments passed to java: the same as in your old start .bat file, without java.exe. -Xmx = max RAM, -jar = your server jar (for Forge/NeoForge use the arguments from its run.bat).",
-    "backups_dir": "Where backups go. Each backup is <backups_dir>/<date_time>/<backup_zip_name>. Use a folder OUTSIDE server_dir.",
+    "backups_dir": "Where backups go. Each backup is <backups_dir>/<date_time>/<backup_zip_name>. Use a folder OUTSIDE server_dir. Installer default: ../backups.",
     "backup_zip_name": "File name of the zip inside each backup folder.",
     "keep_backups": "How many verified backups to keep. Oldest is deleted only after a new one is verified.",
     "backup_interval_min": "Minutes between automatic backups while the server is RUNNING.",
@@ -29,10 +29,10 @@
     "mod_loader": "Mod Manager: fabric, quilt, forge or neoforge. Leave empty to detect it from the server folder.",
     "curseforge_api_key": "Mod Manager: your CurseForge API key (console.curseforge.com). Leave empty to turn CurseForge off, or set the CURSEFORGE_API_KEY environment variable instead. Do not share config.json if it holds a key."
   },
-  "server_dir": "C:/MinecraftServer",
-  "java_path": "C:/Program Files/Java/jdk-17/bin/java.exe",
+  "server_dir": "../server",
+  "java_path": "java",
   "java_args": ["-Xms4G", "-Xmx7G", "-jar", "server.jar", "nogui"],
-  "backups_dir": "C:/MinecraftServer-backups",
+  "backups_dir": "../backups",
   "backup_zip_name": "server-backup.zip",
   "keep_backups": 5,
   "backup_interval_min": 60,

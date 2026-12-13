@@ -1,17 +1,19 @@
 # Files the programs create on each PC - they never belong in the download
 __pycache__/
-.pytest_cache/
 *.pyc
 *.log
 *.log.[0-9]
 *.lock
+*.bak
+*.part
 server_state.json
 server-files-lock.json
 usage.csv
-MC-SERVER/manager/mod-manager/
 
-# Your own server, world and backups stay on your PC (only the placeholders are shared)
-MC-SERVER/SV/SV1/*
-!MC-SERVER/SV/SV1/\[server.jar should be in there\].txt
-MC-SERVER/backups/*
-!MC-SERVER/backups/\[backups are saved here\].txt
+# Your servers, your server list and the Java that Server1 downloads stay on your PC
+# (only the placeholder that explains the servers folder is shared)
+servers/*
+!servers/\[your servers are created here\].txt
+ServerRegistry/
+runtime/
+.server1-staging-*/
