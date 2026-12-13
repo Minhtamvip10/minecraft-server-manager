@@ -1,4 +1,4 @@
-SERVER1 - QUICK START  (the full guide is README.md)
+SERVER1 - QUICK START  (the full guide is GUIDE.md)
 =====================================================
 
 WHAT IT IS
@@ -55,4 +55,4 @@ PROBLEMS
     mod_manager.log in servers\<name>\manager.
   - Server shows [NOT AVAILABLE]: its folder was moved or deleted. Move it back into
     servers\, or add it again (installer -> Add existing), then Forget the old entry.
-  - Everything else: README.md, section 11 Troubleshooting.
+  - Everything else: GUIDE.md, section 11 Troubleshooting.
