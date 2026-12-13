@@ -6,7 +6,7 @@
 - **Data integrity.** Backups are verified, unsafe backups are refused, and a server is never force-killed on its own.
 - **Fully customizable.** Settings in each server's `config.json`, colours in `THEME`, and commented source code (MIT license).
 
-![The Server Manager window (demo data)](docs/screenshot.png)
+![Server1-Installer (left) and the Server Manager (right), shown with demo data](docs/server1-windows.png)
 
 [![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/tamminh150809)
 
